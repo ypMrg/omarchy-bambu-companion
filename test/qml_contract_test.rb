@@ -442,7 +442,7 @@ class QmlContractTest < Minitest::Test
     assert_includes @dashboard_source, 'readonly property color successColor: "#39FF88"'
     assert_match(/readonly property bool errorActive: root\.printerHasError\(\)\s*\|\| root\.activePrinterErrorCount > 0\s*\|\| root\.processError !== ""/m,
                  @service_source)
-    assert_match(/readonly property bool barErrorActive: root\.printerHasError\(\)\s*\|\| root\.activePrinterErrorCount > 0 \|\| root\.unreadErrorCount > 0\s*\|\| root\.processErrorAffectsBar/m,
+    assert_match(/readonly property bool barErrorActive: \(root\.printerHasError\(\)\s*&& root\.gcodeState\.toUpperCase\(\) !== "FAILED"\)\s*\|\| root\.activePrinterErrorCount > 0 \|\| root\.unreadErrorCount > 0\s*\|\| root\.processErrorAffectsBar/m,
                  @service_source)
     assert_match(/reportProcessError\(message\.message,\s*message\.scope === "mqtt" && message\.code === "connection"\)/m,
                  @service_source)

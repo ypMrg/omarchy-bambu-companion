@@ -195,7 +195,10 @@ Item {
   readonly property bool errorActive: root.printerHasError()
     || root.activePrinterErrorCount > 0
     || root.processError !== ""
-  readonly property bool barErrorActive: root.printerHasError()
+  // The printer keeps gcode_state FAILED until the next job starts, so the bar
+  // leaves a failed print to its unread "Print failed" event: READ ALL clears it.
+  readonly property bool barErrorActive: (root.printerHasError()
+      && root.gcodeState.toUpperCase() !== "FAILED")
     || root.activePrinterErrorCount > 0 || root.unreadErrorCount > 0
     || root.processErrorAffectsBar
   readonly property bool modelErrorActive: root.modelStatus === "error"
