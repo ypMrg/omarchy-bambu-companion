@@ -50,6 +50,14 @@ ShellRoot {
                                 "2026-08-21T12:01:00Z")
     compare(store.unreadWarningCount, 1, "pause warning count")
     compare(store.unreadErrorCount, 0, "pause error count")
+
+    // The bar's only signal for a lingering FAILED state is this unread event.
+    store.recordPrintTransition("PAUSE", "FAILED", "benchy.gcode.3mf",
+                                "benchy.gcode.3mf", context(),
+                                "2026-08-21T12:02:00Z")
+    compare(store.unreadErrorCount, 1, "failed print unread errors")
+    check(store.markAllRead(), "markAllRead should clear the failed print")
+    compare(store.unreadErrorCount, 0, "failed print errors after markAllRead")
   }
 
   function verifyAlerts() {
