@@ -342,6 +342,28 @@ class MqttSessionTest < Minitest::Test
     runner&.join
   end
 
+  def test_connect_that_never_completes_times_out
+    config = config_fixture
+    client = BlockingConnectClient.new
+    errors = Queue.new
+    session = BambuCompanion::MqttSession.new(
+      config: config, secret: "memory-secret", on_report: ->(*) {},
+      on_connection: ->(*) {}, on_error: ->(error) { errors << error },
+      client_factory: ->(*) { client }, jitter: -> { 0.0 },
+      connect_deadline: 0.05
+    )
+    runner = Thread.new { session.run }
+
+    error = Timeout.timeout(2) { errors.pop }
+
+    assert_kind_of Timeout::Error, error
+    assert_match(/connect timed out/, error.message)
+  ensure
+    session&.stop
+    runner&.kill
+    runner&.join
+  end
+
   def test_report_callback_can_stop_its_own_session
     config = config_fixture
     client = BlockingClient.new

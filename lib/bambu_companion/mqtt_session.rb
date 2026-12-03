@@ -3,11 +3,15 @@
 require "json"
 require "mqtt"
 require "openssl"
+require "timeout"
 require_relative "tls_certificate"
 
 module BambuCompanion
   class MqttSession
     MAX_BACKOFF = 30.0
+    # mqtt 0.7 runs the TLS handshake with no timeout, so a printer that
+    # accepts TCP but never answers the ClientHello would hang run forever.
+    CONNECT_DEADLINE = 20.0
     MAX_REPORT_BYTES = 1 << 20
 
     def self.backoff(failure_index)
@@ -22,7 +26,8 @@ module BambuCompanion
     end
 
     def initialize(config:, secret:, on_report:, on_connection:, on_error:,
-                   client_factory: nil, jitter: -> { rand * 0.25 })
+                   client_factory: nil, jitter: -> { rand * 0.25 },
+                   connect_deadline: CONNECT_DEADLINE)
       @config = config
       @secret = String(secret)
       @on_report = on_report
@@ -30,6 +35,7 @@ module BambuCompanion
       @on_error = on_error
       @client_factory = client_factory || method(:build_client)
       @jitter = jitter
+      @connect_deadline = connect_deadline
       @stop_mutex = Mutex.new
       @stop_cv = ConditionVariable.new
       @stopped = false
@@ -84,7 +90,9 @@ module BambuCompanion
       end
       return unless should_connect
 
-      client.connect
+      Timeout.timeout(@connect_deadline, Timeout::Error, "Printer MQTT connect timed out") do
+        client.connect
+      end
       yield if block_given?
       client.subscribe(report_topic)
       client.publish(request_topic, JSON.generate(pushall), false, 0)
