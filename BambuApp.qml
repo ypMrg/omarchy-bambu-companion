@@ -1,6 +1,8 @@
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
+// Qt 6.12.1 qmllint cannot resolve this re-exporting module (its types live in
+// Quickshell.Hyprland._Ipc); the runtime import is fine.
+import Quickshell.Hyprland // qmllint disable import
 
 Item {
   id: root
@@ -14,7 +16,7 @@ Item {
   readonly property bool opened: appWindow.visible
 
   function focusWindow() {
-    Hyprland.dispatch("focuswindow title:^(Bambu Companion)$")
+    Hyprland.dispatch("focuswindow title:^(Bambu Companion)$") // qmllint disable unqualified
   }
 
   function open(_) {
