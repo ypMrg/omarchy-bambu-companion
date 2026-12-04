@@ -58,6 +58,30 @@ ShellRoot {
     compare(store.unreadErrorCount, 1, "failed print unread errors")
     check(store.markAllRead(), "markAllRead should clear the failed print")
     compare(store.unreadErrorCount, 0, "failed print errors after markAllRead")
+
+    // A restart records the lingering FAILED again; it stays read until a new
+    // job starts, so a reprint of the same file that fails is unread again.
+    store.recordPrintTransition("OFFLINE", "FAILED", "", "benchy.gcode.3mf",
+                                context(), "2026-08-21T12:03:00Z")
+    compare(store.unreadErrorCount, 0, "acknowledged failure after restart")
+    store.recordPrintTransition("FAILED", "RUNNING", "benchy.gcode.3mf",
+                                "benchy.gcode.3mf", context(),
+                                "2026-08-21T12:04:00Z")
+    store.recordPrintTransition("RUNNING", "FAILED", "benchy.gcode.3mf",
+                                "benchy.gcode.3mf", context(),
+                                "2026-08-21T12:05:00Z")
+    compare(store.unreadErrorCount, 1, "reprinted job failure")
+    store.setAcknowledgedAlertKeys([])
+  }
+
+  function verifyTrimKeepsUnreadErrors() {
+    resetStore()
+    store.recordPrintTransition("RUNNING", "FAILED", "", "benchy.gcode.3mf",
+                                context(), "2026-08-21T12:00:00Z")
+    for (let index = 0; index < store.maximumEvents; index++)
+      store.appendEvent({ title: "Printer connected", read: true })
+    compare(store.events.length, store.maximumEvents, "trimmed event count")
+    compare(store.unreadErrorCount, 1, "unread error survives trimming")
   }
 
   function verifyAlerts() {
@@ -172,6 +196,7 @@ ShellRoot {
   Component.onCompleted: Qt.callLater(function() {
     try {
       root.verifyPrintTimeline()
+      root.verifyTrimKeepsUnreadErrors()
       root.verifyAlerts()
       root.verifyAcknowledgementPersistence()
       root.verifyAcknowledgedErrorStaysSilent()
