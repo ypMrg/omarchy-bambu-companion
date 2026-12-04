@@ -489,7 +489,7 @@ class QmlContractTest < Minitest::Test
                  @service_source)
     refute_match(/Component\.onCompleted:.*loadDemoEvents/m, @service_source)
     assert_match(
-      /function handleState\(message\).*if \(hasFreshReport\) \{.*eventStore\.recordPrintTransition\(.*acknowledgementsBefore.*eventStore\.reconcileAlerts\(printer\.alerts.*persistEventAcknowledgements\(\).*\}/m,
+      /function handleState\(message\).*if \(hasFreshReport\) \{.*acknowledgementsBefore.*eventStore\.recordPrintTransition\(\s*root\.eventGcodeState, root\.gcodeState.*eventStore\.reconcileAlerts\(printer\.alerts.*persistEventAcknowledgements\(\).*\}/m,
       @service_source
     )
     assert_includes @event_store_source, "readonly property int maximumEvents: 200"
@@ -498,7 +498,7 @@ class QmlContractTest < Minitest::Test
     %w[started resumed paused completed failed].each do |state|
       assert_includes transition, "Print #{state}"
     end
-    assert_match(/function appendEvent\(values\).*updated\.slice\(0, store\.maximumEvents\)/m,
+    assert_match(/function appendEvent\(values\).*updated\.length > store\.maximumEvents.*updated\[index\]\.read \|\| updated\[index\]\.severity !== "error"/m,
                  @event_store_source)
   end
 

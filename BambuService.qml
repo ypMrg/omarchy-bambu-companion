@@ -24,6 +24,10 @@ Item {
   readonly property bool hasUsableSecret: root.secretStored
     || (root.secretStatusKnown && !root.secretRequired)
   property string gcodeState: "OFFLINE"
+  // Print events compare against the last fresh report, so a state first seen
+  // in a stale one still records its transition.
+  property string eventGcodeState: "OFFLINE"
+  property string eventSubtaskName: ""
   property bool finishGraceExpired: false
   readonly property string displayGcodeState:
     root.finishGraceExpired && root.isFinishedState(root.gcodeState)
@@ -854,8 +858,6 @@ Item {
     var model = objectOrEmpty(message.model)
     var stateWasUnknown = !root.printerStateKnown
     var wasConnected = root.connected
-    var previousGcodeState = root.gcodeState
-    var previousSubtaskName = root.subtaskName
     var nextGeneration = isNonNegativeInteger(model.generation) ? model.generation : -1
     geometryAssembler.setGeneration(nextGeneration)
     printerStateKnown = true
@@ -923,12 +925,14 @@ Item {
       eventStore.recordConnection(!stateWasUnknown, wasConnected, root.connected,
                                   eventContext, reportUpdate)
       if (hasFreshReport) {
-        eventStore.recordPrintTransition(
-          previousGcodeState, root.gcodeState,
-          previousSubtaskName, root.subtaskName,
-          eventContext, reportUpdate)
         let acknowledgementsBefore = JSON.stringify(
           eventStore.acknowledgedAlertKeys)
+        eventStore.recordPrintTransition(
+          root.eventGcodeState, root.gcodeState,
+          root.eventSubtaskName, root.subtaskName,
+          eventContext, reportUpdate)
+        eventGcodeState = root.gcodeState
+        eventSubtaskName = root.subtaskName
         eventStore.reconcileAlerts(printer.alerts, eventContext, reportUpdate)
         if (acknowledgementsBefore !== JSON.stringify(
             eventStore.acknowledgedAlertKeys))
@@ -950,7 +954,9 @@ Item {
     printerStateKnown = false
     stale = true
     gcodeState = "OFFLINE"
+    eventGcodeState = "OFFLINE"
     subtaskName = ""
+    eventSubtaskName = ""
     percent = 0
     nozzleTemp = NaN
     nozzleTargetTemp = NaN

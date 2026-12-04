@@ -122,6 +122,25 @@ ShellRoot {
             root.finishFailure("identity reset kept HMS acknowledgements")
             return
           }
+          // FAILED first seen in a stale report must still raise the bar,
+          // and READ ALL must clear it.
+          service.handleState({ printer: {
+            connected: true, stale: true, gcodeState: "FAILED",
+            lastUpdate: "2026-08-29T12:01:00Z", alerts: []
+          }, model: {} })
+          service.handleState({ printer: {
+            connected: true, stale: false, gcodeState: "FAILED",
+            lastUpdate: "2026-08-29T12:02:00Z", alerts: []
+          }, model: {} })
+          if (!service.barErrorActive) {
+            root.finishFailure("a stale FAILED report hid the failed print")
+            return
+          }
+          service.markAllEventsRead()
+          if (service.barErrorActive) {
+            root.finishFailure("READ ALL left the bar red for a failed print")
+            return
+          }
           root.verifiedStartupAcknowledgement = true
         }
         if (!service.startDemo()) {

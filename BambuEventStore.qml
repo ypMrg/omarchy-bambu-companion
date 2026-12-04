@@ -86,8 +86,13 @@ QtObject {
       read: values.read === true
     }
     var updated = [record].concat(store.events)
-    if (updated.length > store.maximumEvents)
-      updated = updated.slice(0, store.maximumEvents)
+    // Trim the oldest events, but never an unread error: it may be the bar's
+    // only signal. Unread errors can hold the list past the cap until read.
+    for (let index = updated.length - 1;
+         updated.length > store.maximumEvents && index >= 0; index--) {
+      if (updated[index].read || updated[index].severity !== "error")
+        updated.splice(index, 1)
+    }
     store.events = updated
     store.recount()
     return record.id
@@ -121,7 +126,7 @@ QtObject {
     var event = store.eventById(id)
     if (!event || event.read) return false
     var changed = store.replaceEvent(id, { read: true })
-    if (changed && event.category === "alert") {
+    if (changed && event.alertKey) {
       store.acknowledgeAlertKey(event.alertKey)
       store.recount()
     }
@@ -135,7 +140,7 @@ QtObject {
       var copy = ({})
       for (let key in event) copy[key] = event[key]
       copy.read = true
-      if (event.category === "alert")
+      if (event.alertKey)
         store.acknowledgeAlertKey(event.alertKey)
       changed = true
       return copy
@@ -213,6 +218,12 @@ QtObject {
     }
 
     var job = String(nextJob || previousJob || "")
+    // A failed job stays FAILED until the next one starts, and a restart records
+    // it again, so a read failure stays acknowledged until a new job starts.
+    if (after === "RUNNING" || after === "PREPARE") {
+      store.setAcknowledgedAlertKeys(store.acknowledgedAlertKeys.filter(
+        function(key) { return key.indexOf("print-failed:") !== 0 }))
+    }
     var values = null
     if (after === "RUNNING" && before === "PAUSE") {
       values = { action: "resumed", severity: "info", title: "Print resumed",
@@ -228,7 +239,8 @@ QtObject {
         summary: job || "The print completed successfully." }
     } else if (after === "FAILED" || after.indexOf("ERROR") >= 0) {
       values = { action: "failed", severity: "error", title: "Print failed",
-        summary: job || "The printer entered an error state." }
+        summary: job || "The printer entered an error state.",
+        alertKey: "print-failed:" + job }
     } else if ((before === "RUNNING" || before === "PREPARE") && after === "IDLE") {
       values = { action: "stopped", severity: "info", title: "Print stopped",
         summary: job || "The active print ended before completion." }
@@ -244,6 +256,7 @@ QtObject {
     values.productName = context.productName
     values.firmwareVersion = context.firmwareVersion
     values.read = values.severity === "info" || values.severity === "success"
+      || store.isAlertAcknowledged(values.alertKey)
     store.appendEvent(values)
   }
 
