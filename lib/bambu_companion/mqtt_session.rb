@@ -3,15 +3,12 @@
 require "json"
 require "mqtt"
 require "openssl"
-require "timeout"
 require_relative "tls_certificate"
 
 module BambuCompanion
   class MqttSession
     MAX_BACKOFF = 30.0
-    # mqtt 0.7 runs the TLS handshake with no timeout, so a printer that
-    # accepts TCP but never answers the ClientHello would hang run forever.
-    CONNECT_DEADLINE = 20.0
+    HANDSHAKE_TIMEOUT = 10.0
     MAX_REPORT_BYTES = 1 << 20
 
     def self.backoff(failure_index)
@@ -26,8 +23,7 @@ module BambuCompanion
     end
 
     def initialize(config:, secret:, on_report:, on_connection:, on_error:,
-                   client_factory: nil, jitter: -> { rand * 0.25 },
-                   connect_deadline: CONNECT_DEADLINE)
+                   client_factory: nil, jitter: -> { rand * 0.25 })
       @config = config
       @secret = String(secret)
       @on_report = on_report
@@ -35,7 +31,6 @@ module BambuCompanion
       @on_error = on_error
       @client_factory = client_factory || method(:build_client)
       @jitter = jitter
-      @connect_deadline = connect_deadline
       @stop_mutex = Mutex.new
       @stop_cv = ConditionVariable.new
       @stopped = false
@@ -90,9 +85,7 @@ module BambuCompanion
       end
       return unless should_connect
 
-      Timeout.timeout(@connect_deadline, Timeout::Error, "Printer MQTT connect timed out") do
-        client.connect
-      end
+      client.connect
       yield if block_given?
       client.subscribe(report_topic)
       client.publish(request_topic, JSON.generate(pushall), false, 0)
@@ -176,14 +169,33 @@ module BambuCompanion
       JSON.parse(payload)
     end
 
+    # mqtt 0.7 runs the TLS handshake with no timeout, so a printer that accepts
+    # TCP but never answers the ClientHello would hang connect forever. IO#timeout
+    # bounds each blocking socket wait (raising IO::TimeoutError) without
+    # interrupting the thread, so the socket mqtt already holds is closed by
+    # disconnect. Cleared once connected: idle report reads may block as before.
+    class TimedClient < MQTT::Client
+      attr_accessor :handshake_timeout
+
+      def connect(*)
+        super
+        @socket.to_io.timeout = nil
+      end
+
+      private
+
+      def open_tcp_socket = super.tap { |socket| socket.timeout = handshake_timeout }
+    end
+
     def build_client(config, secret)
-      MQTT::Client.new(
+      TimedClient.new(
         host: config.host, port: config.mqtt_port, ssl: true,
         verify_host: false, connect_timeout: 8, ack_timeout: 5,
         keep_alive: 15, clean_session: true,
         client_id: MQTT::Client.generate_client_id("bambu-companion-", 8),
         username: config.username, password: secret
       ).tap do |client|
+        client.handshake_timeout = HANDSHAKE_TIMEOUT
         TlsCertificate.configure_pinned_context(
           client.ssl_context, config.mqtt_tls_fingerprint
         )
