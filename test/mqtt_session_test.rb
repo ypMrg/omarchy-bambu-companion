@@ -3,6 +3,7 @@
 require_relative "test_helper"
 require "json"
 require "openssl"
+require "socket"
 require "timeout"
 require "bambu_companion/config"
 require "bambu_companion/mqtt_session"
@@ -342,26 +343,25 @@ class MqttSessionTest < Minitest::Test
     runner&.join
   end
 
-  def test_connect_that_never_completes_times_out
-    config = config_fixture
-    client = BlockingConnectClient.new
-    errors = Queue.new
+  def test_tls_handshake_that_never_answers_times_out_and_closes_socket
+    server = TCPServer.new("127.0.0.1", 0)
+    config = config_fixture(host: "127.0.0.1", mqttPort: server.addr[1])
     session = BambuCompanion::MqttSession.new(
       config: config, secret: "memory-secret", on_report: ->(*) {},
-      on_connection: ->(*) {}, on_error: ->(error) { errors << error },
-      client_factory: ->(*) { client }, jitter: -> { 0.0 },
-      connect_deadline: 0.05
+      on_connection: ->(*) {}, on_error: ->(*) {}
     )
-    runner = Thread.new { session.run }
+    client = session.send(:build_client, config, "memory-secret")
+    assert_equal BambuCompanion::MqttSession::HANDSHAKE_TIMEOUT, client.handshake_timeout
+    client.handshake_timeout = 0.1
 
-    error = Timeout.timeout(2) { errors.pop }
+    assert_raises(IO::TimeoutError) { Timeout.timeout(5) { client.connect } }
+    client.disconnect(false)
 
-    assert_kind_of Timeout::Error, error
-    assert_match(/connect timed out/, error.message)
+    peer = server.accept
+    refute_empty Timeout.timeout(2) { peer.read }, "expected a ClientHello, then EOF"
   ensure
-    session&.stop
-    runner&.kill
-    runner&.join
+    peer&.close
+    server&.close
   end
 
   def test_report_callback_can_stop_its_own_session
